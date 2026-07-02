@@ -33,6 +33,13 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(ir.entrypoints, ["package.json"])
             self.assertEqual(ir.package_manager, "npm")
 
+    def test_repo_classifier_malformed_package_json_defaults_to_node(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "package.json").write_text("{bad-json", encoding="utf-8")
+            ir = RepoClassifier.classify(tmp)
+            self.assertEqual(ir.project_type, ProjectType.NODE)
+            self.assertEqual(ir.entrypoints, ["package.json"])
+
     def test_execution_plan_for_nextjs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "package.json").write_text(
@@ -73,6 +80,17 @@ class PlatformTests(unittest.TestCase):
             self.assertNotEqual(restarted.id, session.id)
             self.assertEqual(len(runtime.list_sessions()), 2)
 
+    def test_install_failure_marks_session_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "package.json").write_text(json.dumps({"dependencies": {"next": "14"}}), encoding="utf-8")
+            runtime = SessionRuntime(
+                command_executor=lambda _cmd, _cwd: SimpleNamespace(returncode=1, stdout="", stderr="fail"),
+                process_launcher=lambda _cmd, _cwd: FakeProcess(),
+            )
+            session = runtime.run_repo(tmp)
+            self.assertEqual(session.status, "Failed")
+            self.assertIn("install failed", session.trace)
+
     def test_pglite_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "pglite.toml").write_text("", encoding="utf-8")
@@ -97,6 +115,15 @@ class PlatformTests(unittest.TestCase):
             self.assertIn("Run in TryThisSoftware", button)
             url = github.handle_webhook({"repo_path": tmp})
             self.assertTrue(url.startswith("https://runs.trythis.com/session/"))
+
+    def test_github_webhook_missing_repo_path(self) -> None:
+        runtime = SessionRuntime(
+            command_executor=lambda _cmd, _cwd: SimpleNamespace(returncode=0, stdout="", stderr=""),
+            process_launcher=lambda _cmd, _cwd: FakeProcess(),
+        )
+        github = GitHubRunIntegration(CloudExecutionLayer(runtime))
+        with self.assertRaises(ValueError):
+            github.handle_webhook({})
 
 if __name__ == "__main__":
     unittest.main()

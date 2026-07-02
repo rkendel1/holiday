@@ -57,7 +57,10 @@ class RepoClassifier:
 
         package_json = root / "package.json"
         if package_json.exists():
-            data = json.loads(package_json.read_text(encoding="utf-8"))
+            try:
+                data = json.loads(package_json.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                return RepoIR(ProjectType.NODE, ["package.json"], RepoClassifier._node_pm(root))
             deps = {
                 **(data.get("dependencies") or {}),
                 **(data.get("devDependencies") or {}),
@@ -146,7 +149,7 @@ class SessionRuntime:
         repo_ir = RepoClassifier.classify(repo_path)
         plan = ExecutionPlanCompiler.compile(repo_ir)
         session = Session(
-            id=uuid.uuid4().hex[:8],
+            id=uuid.uuid4().hex[:16],
             status="Running",
             repo_path=repo_path,
             project_type=repo_ir.project_type,
@@ -245,7 +248,7 @@ class CloudExecutionLayer:
         self.jobs: dict[str, dict[str, str]] = {}
 
     def submit(self, repo_path: str) -> str:
-        job_id = uuid.uuid4().hex[:8]
+        job_id = uuid.uuid4().hex[:16]
         self.jobs[job_id] = {"repo_path": repo_path, "status": "queued", "session_url": ""}
         return job_id
 
@@ -267,6 +270,8 @@ class GitHubRunIntegration:
         return f"[▶ Run in TryThisSoftware](https://runs.trythis.com/run?repo={repo_full_name})"
 
     def handle_webhook(self, payload: dict) -> str:
-        repo_path = payload["repo_path"]
+        repo_path = payload.get("repo_path")
+        if not repo_path:
+            raise ValueError("Missing repo_path in webhook payload")
         job_id = self.cloud.submit(repo_path)
         return self.cloud.run_job(job_id)
