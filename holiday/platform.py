@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
+import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +45,7 @@ class Session:
     port: Optional[int] = None
     url: Optional[str] = None
     process: Optional[object] = None
+    cloud: bool = False
 
 
 class RepoClassifier:
@@ -115,14 +118,16 @@ class PortAllocator:
     def __init__(self, start: int = 3000) -> None:
         self._next = start
         self._reserved: dict[str, int] = {}
+        self._lock = threading.Lock()
 
     def allocate(self, session_id: str) -> int:
-        if session_id in self._reserved:
-            return self._reserved[session_id]
-        port = self._next
-        self._next += 1
-        self._reserved[session_id] = port
-        return port
+        with self._lock:
+            if session_id in self._reserved:
+                return self._reserved[session_id]
+            port = self._next
+            self._next += 1
+            self._reserved[session_id] = port
+            return port
 
 
 class SessionRuntime:
@@ -146,6 +151,7 @@ class SessionRuntime:
             repo_path=repo_path,
             project_type=repo_ir.project_type,
             plan=plan,
+            cloud=cloud,
         )
         self.sessions[session.id] = session
         self._emit(session, "install started")
@@ -153,7 +159,9 @@ class SessionRuntime:
         if plan.install:
             install_result = self._command_executor(plan.install, repo_path)
             self._collect(session, install_result)
-            if getattr(install_result, "returncode", 1) != 0:
+            if not hasattr(install_result, "returncode"):
+                raise TypeError("command_executor result must include returncode")
+            if install_result.returncode != 0:
                 session.status = "Failed"
                 self._emit(session, "install failed")
                 return session
@@ -195,15 +203,14 @@ class SessionRuntime:
         if not session:
             return None
         self.stop_session(session_id)
-        restarted = self.run_repo(session.repo_path, cloud=session.url is not None and session.url.startswith("https://"))
+        restarted = self.run_repo(session.repo_path, cloud=session.cloud)
         return restarted
 
     @staticmethod
     def _default_exec(command: str, cwd: str) -> object:
         return subprocess.run(
-            command,
+            shlex.split(command),
             cwd=cwd,
-            shell=True,
             text=True,
             capture_output=True,
             check=False,
@@ -212,9 +219,8 @@ class SessionRuntime:
     @staticmethod
     def _default_launch(command: str, cwd: str) -> object:
         return subprocess.Popen(
-            command,
+            shlex.split(command),
             cwd=cwd,
-            shell=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

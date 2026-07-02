@@ -34,19 +34,23 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(ir.package_manager, "npm")
 
     def test_execution_plan_for_nextjs(self) -> None:
-        plan = ExecutionPlanCompiler.compile(
-            RepoClassifier.classify(self._repo_with_package({"dependencies": {"next": "14.0.0"}}))
-        )
-        self.assertEqual(plan.install, "npm install")
-        self.assertEqual(plan.dev, "npm run dev")
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "package.json").write_text(
+                json.dumps({"dependencies": {"next": "14.0.0"}}), encoding="utf-8"
+            )
+            plan = ExecutionPlanCompiler.compile(RepoClassifier.classify(tmp))
+            self.assertEqual(plan.install, "npm install")
+            self.assertEqual(plan.dev, "npm run dev")
 
     def test_runtime_router(self) -> None:
-        plan = ExecutionPlanCompiler.compile(
-            RepoClassifier.classify(self._repo_with_package({"dependencies": {"react-scripts": "5.0.1"}}))
-        )
-        self.assertEqual(RuntimeRouter.dev_command(ProjectType.CRA, plan), "react-scripts start")
-        self.assertEqual(RuntimeRouter.dev_command(ProjectType.NEXT_JS, plan), "next dev")
-        self.assertEqual(RuntimeRouter.dev_command(ProjectType.NODE, plan), "node index.js")
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "package.json").write_text(
+                json.dumps({"dependencies": {"react-scripts": "5.0.1"}}), encoding="utf-8"
+            )
+            plan = ExecutionPlanCompiler.compile(RepoClassifier.classify(tmp))
+            self.assertEqual(RuntimeRouter.dev_command(ProjectType.CRA, plan), "react-scripts start")
+            self.assertEqual(RuntimeRouter.dev_command(ProjectType.NEXT_JS, plan), "next dev")
+            self.assertEqual(RuntimeRouter.dev_command(ProjectType.NODE, plan), "node index.js")
 
     def test_session_lifecycle_and_traces(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,13 +97,6 @@ class PlatformTests(unittest.TestCase):
             self.assertIn("Run in TryThisSoftware", button)
             url = github.handle_webhook({"repo_path": tmp})
             self.assertTrue(url.startswith("https://runs.trythis.com/session/"))
-
-    @staticmethod
-    def _repo_with_package(content: dict) -> str:
-        tmp = tempfile.mkdtemp()
-        Path(tmp, "package.json").write_text(json.dumps(content), encoding="utf-8")
-        return tmp
-
 
 if __name__ == "__main__":
     unittest.main()
