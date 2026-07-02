@@ -163,7 +163,7 @@ class SessionRuntime:
             install_result = self._command_executor(plan.install, repo_path)
             self._collect(session, install_result)
             if not hasattr(install_result, "returncode"):
-                raise TypeError("command_executor result must include returncode")
+                raise TypeError("command_executor must return an object with returncode attribute")
             if install_result.returncode != 0:
                 session.status = "Failed"
                 self._emit(session, "install failed")

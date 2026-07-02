@@ -33,7 +33,7 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(ir.entrypoints, ["package.json"])
             self.assertEqual(ir.package_manager, "npm")
 
-    def test_repo_classifier_malformed_package_json_defaults_to_node(self) -> None:
+    def test_repo_classifier_invalid_json_defaults_to_node(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "package.json").write_text("{bad-json", encoding="utf-8")
             ir = RepoClassifier.classify(tmp)
